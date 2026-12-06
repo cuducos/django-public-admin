@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable, Iterable, Sequence
 from functools import update_wrapper
 from importlib import import_module
@@ -82,16 +83,21 @@ class PublicAdminSite(AdminSite):
 
     @staticmethod
     def valid_url(url: URLResolver | URLPattern) -> bool:
-        """This method removes URLs based on their path."""
-        forbidden = (
+        """This method removes URLs based on their path. It compares whole words
+        in the URL pattern (including each alternative of a group such as the
+        `app_label` one), so models such as `Author` or `Address` keep their
+        URLs."""
+        forbidden = {
             "auth",
             "login",
             "logout",
             "password",
+            "password_change",
             "add",
             "delete",
-        )
-        return all(label not in url.pattern.regex.pattern for label in forbidden)
+        }
+        words = re.findall(r"\w+", url.pattern.regex.pattern)
+        return forbidden.isdisjoint(words)
 
     @property
     def urls(self) -> tuple[list[URLResolver | URLPattern], Literal["admin"], str]:
