@@ -3,8 +3,10 @@ from unittest.mock import Mock, patch
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import User
 from django.db import models
+from django.http import Http404
 from django.test import RequestFactory
-from django.urls import path, re_path
+from django.urls import URLResolver, path, re_path
+from django.urls.resolvers import RegexPattern
 from pytest import raises
 
 from public_admin.admin import PublicModelAdmin
@@ -32,7 +34,50 @@ class Address(models.Model):
         app_label = "library"
 
 
+class Auth(models.Model):
+    class Meta:
+        app_label = "library"
+
+
+class Login(models.Model):
+    class Meta:
+        app_label = "library"
+
+
+class Logout(models.Model):
+    class Meta:
+        app_label = "library"
+
+
+class Password(models.Model):
+    class Meta:
+        app_label = "library"
+
+
+class Add(models.Model):
+    class Meta:
+        app_label = "library"
+
+
+class Delete(models.Model):
+    class Meta:
+        app_label = "library"
+
+
 class PublicUserAdmin(PublicModelAdmin, UserAdmin):
+    pass
+
+
+class CustomUserAdmin(UserAdmin):
+    def get_urls(self):
+        return [
+            path("login_as/", Mock(), name="auth_user_login_as"),
+            path("soft_delete/", Mock(), name="auth_user_soft_delete"),
+            *super().get_urls(),
+        ]
+
+
+class PublicUserAdminWithCustomUrls(PublicModelAdmin, CustomUserAdmin):
     pass
 
 
@@ -69,10 +114,13 @@ def test_valid_url_matches_whole_path_segments() -> None:
     for route in (
         "auth/user/",
         "login/",
+        "login_as/",
         "logout/",
         "password_change/",
         "password_change/done/",
         "add/",
+        "soft_delete/",
+        "soft-delete/",
         "<path:object_id>/delete/",
     ):
         assert not public_admin.valid_url(path(route, Mock())), route
@@ -96,16 +144,17 @@ def test_valid_url_rejects_app_index_listing_a_forbidden_app() -> None:
 
 def test_real_user_admin_urls_are_filtered() -> None:
     public_admin = PublicAdminSite("dashboard", PublicApp("auth", ("user",)))
-    patterns = {
-        url.pattern.regex.pattern
-        for url in PublicUserAdmin(User, public_admin).get_urls()
-    }
-    assert patterns == {
-        r"^\Z",
-        r"^(?P<object_id>.+)/history/\Z",
-        r"^(?P<object_id>.+)/change/\Z",
-        r"^(?P<object_id>.+)/\Z",
-    }
+    for admin_cls in (PublicUserAdmin, PublicUserAdminWithCustomUrls):
+        patterns = {
+            url.pattern.regex.pattern
+            for url in admin_cls(User, public_admin).get_urls()
+        }
+        assert patterns == {
+            r"^\Z",
+            r"^(?P<object_id>.+)/history/\Z",
+            r"^(?P<object_id>.+)/change/\Z",
+            r"^(?P<object_id>.+)/\Z",
+        }
 
 
 def test_real_app_index_is_dropped_when_auth_is_registered() -> None:
@@ -124,19 +173,43 @@ def test_real_app_index_is_dropped_when_auth_is_registered() -> None:
 
 
 def test_urls_keep_models_named_after_forbidden_words() -> None:
-    public_admin = PublicAdminSite(
-        "dashboard", PublicApp("library", ("author", "address"))
-    )
-    public_admin.register(Author, PublicModelAdmin)
-    public_admin.register(Address, PublicModelAdmin)
+    models_to_register = (Author, Address, Auth, Login, Logout, Password, Add, Delete)
+    model_names = tuple(model.__name__.lower() for model in models_to_register)
+    public_admin = PublicAdminSite("dashboard", PublicApp("library", model_names))
+    for model in models_to_register:
+        public_admin.register(model, PublicModelAdmin)
+
     routes = {str(url.pattern) for url in public_admin.urls[0]}
-    assert "library/author/" in routes
-    assert "library/address/" in routes
-    for model in (Author, Address):
+    assert "login/" not in routes
+    assert "logout/" not in routes
+    assert "password_change/" not in routes
+    assert "password_change/done/" not in routes
+
+    resolver = URLResolver(RegexPattern(r"^/"), public_admin.urls[0])
+    factory = RequestFactory()
+    for blocked_site_path in (
+        "/login/",
+        "/logout/",
+        "/password_change/",
+        "/password_change/done/",
+    ):
+        match = resolver.resolve(blocked_site_path)
+        assert match.url_name is None
+        with raises(Http404):
+            match.func(factory.get(blocked_site_path), **match.kwargs)
+
+    for model, name in zip(models_to_register, model_names):
+        assert f"library/{name}/" in routes
         model_routes = {str(url.pattern) for url in public_admin._registry[model].urls}
         assert "" in model_routes
         assert "add/" not in model_routes
         assert "<path:object_id>/delete/" not in model_routes
+        match = resolver.resolve(f"/library/{name}/")
+        assert match.url_name == f"library_{name}_changelist"
+        detail_match = resolver.resolve(f"/library/{name}/1/change/")
+        assert detail_match.url_name == f"library_{name}_change"
+        assert resolver.resolve(f"/library/{name}/add/").url_name is None
+        assert resolver.resolve(f"/library/{name}/1/delete/").url_name is None
 
 
 def test_urls() -> None:

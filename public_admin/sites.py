@@ -1,7 +1,7 @@
-import re
 from collections.abc import Callable, Iterable, Sequence
 from functools import update_wrapper
 from importlib import import_module
+from re import compile
 from typing import Any, Literal
 
 from django.contrib.admin import ModelAdmin
@@ -19,6 +19,18 @@ try:
     HAS_IMPORT_EXPORT = True
 except ImportError:
     HAS_IMPORT_EXPORT = False
+
+FORBIDDEN_URL_WORDS = frozenset(
+    {
+        "auth",
+        "login",
+        "logout",
+        "password",
+        "add",
+        "delete",
+    }
+)
+URL_WORD_PATTERN = compile(r"[^\W_]+")
 
 
 class PublicApp:
@@ -83,26 +95,29 @@ class PublicAdminSite(AdminSite):
 
     @staticmethod
     def valid_url(url: URLResolver | URLPattern) -> bool:
-        """This method removes URLs based on their path. It compares whole words
-        in the URL pattern (including each alternative of a group such as the
-        `app_label` one), so models such as `Author` or `Address` keep their
-        URLs."""
-        forbidden = {
-            "auth",
-            "login",
-            "logout",
-            "password",
-            "password_change",
-            "add",
-            "delete",
-        }
-        words = re.findall(r"\w+", url.pattern.regex.pattern)
-        return forbidden.isdisjoint(words)
+        """This method removes URLs based on their path. It compares whole
+        alphanumeric words in the URL pattern (including each alternative of a
+        group such as `app_label`), so models such as `Author` or `Address`
+        keep their URLs while underscore-joined paths such as `soft_delete/` or
+        `login_as/` are still dropped."""
+        words = URL_WORD_PATTERN.findall(url.pattern.regex.pattern)
+        return FORBIDDEN_URL_WORDS.isdisjoint(words)
 
     @property
     def urls(self) -> tuple[list[URLResolver | URLPattern], Literal["admin"], str]:
         """List the URLs in this admin site."""
-        urls = (url for url in self.get_urls() if self.valid_url(url))
+        model_routes = {
+            f"{meta.app_label}/{meta.model_name}/"
+            for model in self._registry
+            if (meta := getattr(model, "_meta"))
+            and FORBIDDEN_URL_WORDS.isdisjoint(URL_WORD_PATTERN.findall(meta.app_label))
+        }
+        urls = (
+            url
+            for url in self.get_urls()
+            if self.valid_url(url)
+            or (isinstance(url, URLResolver) and str(url.pattern) in model_routes)
+        )
         return list(urls), "admin", self.name
 
     def has_permission(self, request: HttpRequest) -> bool:
