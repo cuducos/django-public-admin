@@ -95,11 +95,8 @@ class PublicAdminSite(AdminSite):
 
     @staticmethod
     def valid_url(url: URLResolver | URLPattern) -> bool:
-        """This method removes URLs based on their path. It compares whole
-        alphanumeric words in the URL pattern (including each alternative of a
-        group such as `app_label`), so models such as `Author` or `Address`
-        keep their URLs while underscore-joined paths such as `soft_delete/` or
-        `login_as/` are still dropped."""
+        """Check whether a URL should be exposed in the public admin based on
+        its path, rejecting non-read-only routes."""
         words = URL_WORD_PATTERN.findall(url.pattern.regex.pattern)
         return FORBIDDEN_URL_WORDS.isdisjoint(words)
 
