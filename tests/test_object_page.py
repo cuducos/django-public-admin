@@ -31,3 +31,22 @@ def test_object_page_without_fields(snack: Snack) -> None:
     assert response.status_code == 403
     changelist = Client().get("/closed/tests/snack/").content.decode()
     assert f"/snack/{snack.pk}/change/" not in changelist
+
+
+def test_head(snack: Snack) -> None:
+    for url in ("/open/tests/snack/", f"/open/tests/snack/{snack.pk}/change/"):
+        response = Client().head(url)
+        assert response.status_code == 200
+        assert response.content == b""
+
+
+def test_head_object_page_without_fields(snack: Snack) -> None:
+    response = Client().head(f"/closed/tests/snack/{snack.pk}/change/")
+    assert response.status_code == 403
+
+
+def test_options() -> None:
+    response = Client().options("/open/tests/snack/")
+    assert response.status_code == 200
+    assert response.content == b""
+    assert response["Allow"] == "GET, HEAD, OPTIONS"

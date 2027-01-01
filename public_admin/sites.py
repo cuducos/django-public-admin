@@ -30,6 +30,7 @@ FORBIDDEN_URL_WORDS = frozenset(
         "delete",
     }
 )
+READ_ONLY_METHODS = frozenset({"GET", "HEAD"})
 URL_WORD_PATTERN = compile(r"[^\W_]+")
 
 
@@ -118,10 +119,10 @@ class PublicAdminSite(AdminSite):
         return list(urls), "admin", self.name
 
     def has_permission(self, request: HttpRequest) -> bool:
-        """Blocks all non-GET requests, except POST requests to export views
-        registered by Django import / export (its export form only reads
-        data)."""
-        if request.method == "GET":
+        """Blocks all requests other than GET and HEAD, except POST requests to
+        export views registered by Django import / export (its export form only
+        reads data)."""
+        if request.method in READ_ONLY_METHODS:
             return True
 
         if not HAS_IMPORT_EXPORT:
@@ -141,6 +142,13 @@ class PublicAdminSite(AdminSite):
         admin site."""
 
         def inner(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+            if request.method == "OPTIONS":
+                # answered here, so OPTIONS requests never run the view
+                methods = "GET, HEAD, OPTIONS"
+                name = getattr(request.resolver_match, "url_name", None)
+                if name in self._export_url_names:
+                    methods += ", POST"
+                return HttpResponse(headers={"Allow": methods})
             setattr(request, "user", self.dummy_user)
             if not self.has_permission(request):
                 return HttpResponseForbidden()
