@@ -6,8 +6,9 @@ from django.test import RequestFactory
 from public_admin.admin import PublicModelAdmin
 
 
-def test_permissions_with_get() -> None:
-    request = RequestFactory().get("/")
+@pytest.mark.parametrize("method", ("GET", "HEAD"))
+def test_permissions_with_read_only_methods(method: str) -> None:
+    request = RequestFactory().generic(method, "/")
     public_model_admin = PublicModelAdmin(Mock(), Mock())
     assert public_model_admin.has_view_permission(request)
     assert not any(

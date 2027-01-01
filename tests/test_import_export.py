@@ -71,6 +71,17 @@ def test_post_to_custom_view_named_like_export(client: Client) -> None:
     assert Drink.objects.count() == 1
 
 
+def test_options_does_not_run_the_view(client: Client) -> None:
+    assert client.options(f"{URL}report_export/").status_code == 200
+    assert Drink.objects.count() == 1
+
+
+def test_options_to_export(client: Client) -> None:
+    response = client.options(f"{URL}export/")
+    assert response.status_code == 200
+    assert response["Allow"] == "GET, HEAD, OPTIONS, POST"
+
+
 def test_changelist_post(client: Client) -> None:
     assert client.post(URL).status_code == 403
 

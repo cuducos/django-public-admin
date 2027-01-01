@@ -5,7 +5,7 @@ from django.db.models import Model
 from django.http import HttpRequest
 from django.urls.resolvers import URLPattern, URLResolver
 
-from public_admin.sites import PublicAdminSite
+from public_admin.sites import READ_ONLY_METHODS, PublicAdminSite
 
 
 class PublicModelAdmin(ModelAdmin):
@@ -15,11 +15,11 @@ class PublicModelAdmin(ModelAdmin):
     def has_view_permission(
         self, request: HttpRequest, obj: Model | None = None
     ) -> bool:
-        """Only allows view requests if the method is GET. Object pages also
-        require explicitly listed fields (`fields` or `fieldsets`)."""
+        """Only allows view requests if the method is GET or HEAD. Object pages
+        also require explicitly listed fields (`fields` or `fieldsets`)."""
         if obj is not None and self.fields is None and self.fieldsets is None:
             return False
-        return request.method == "GET"
+        return request.method in READ_ONLY_METHODS
 
     def get_list_display_links(
         self, request: HttpRequest, list_display: Sequence[str]

@@ -99,4 +99,4 @@ Django import / export
     class BeverageModelAdmin(ExportMixin, PublicModelAdmin):
         pass
 
-Exporting is the only exception to the GET-only rule: only these POST requests are allowed in the export view (since its form only reads data). Import views are always blocked.
+Exporting is the only exception to the read-only rule (``GET``, ``HEAD`` and ``OPTIONS``): only these POST requests are allowed in the export view (since its form only reads data). Import views are always blocked.
